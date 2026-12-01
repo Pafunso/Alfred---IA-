@@ -31,6 +31,9 @@ from biblioteca import BibliotecaErro, lib
 
 INDEX = config.BASE_DIR / "static" / "index.html"
 SW = config.BASE_DIR / "static" / "sw.js"
+STATIC = config.BASE_DIR / "static"
+# Só estes tipos saem de static/ (CSS e JS da interface); o resto é recusado.
+TIPOS_STATIC = {".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8"}
 MAX_BODY = 100_000
 
 historico = brain.carregar_memoria()
@@ -75,6 +78,25 @@ def _host_ok(header: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _arquivo_static(relativo: str):
+    """Caminho seguro dentro de static/ (só .css e .js, sem traversal, sem links para fora) ou None."""
+    try:
+        nome = urllib.parse.unquote(relativo, errors="strict")
+    except UnicodeError:
+        return None
+    if not nome or "\x00" in nome or "\\" in nome or nome.startswith("/") or nome.endswith("/") or ".." in nome.split("/"):
+        return None
+    alvo = STATIC / nome
+    if alvo.suffix.lower() not in TIPOS_STATIC:
+        return None
+    try:
+        real = alvo.resolve(strict=True)
+        real.relative_to(STATIC.resolve())
+    except (OSError, ValueError):
+        return None
+    return real if real.is_file() else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -131,11 +153,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                "default-src 'none'; script-src 'self'; style-src 'self'; "
                 "connect-src 'self'; worker-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
             )
             self.end_headers()
             return self.wfile.write(html)
+
+        if rota.startswith("/static/"):
+            # CSS e JS da interface: o navegador os busca sem o token (só o Host é checado); nada aqui tem segredo.
+            if not _host_ok(self.headers.get("Host", "")):
+                return self._json(403, {"erro": "Acesse pelo IP ou localhost."})
+            arq = _arquivo_static(rota[len("/static/"):])
+            if not arq:
+                return self._json(404, {"erro": "Não encontrado."})
+            dados = arq.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", TIPOS_STATIC[arq.suffix.lower()])
+            self.send_header("Content-Length", str(len(dados)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return self.wfile.write(dados)
 
         if rota == "/sw.js":
             # O navegador busca o Service Worker sem o token; o arquivo é estático e não tem segredo (só o Host é checado).

@@ -1,0 +1,135 @@
+/* Alfred: camada retro (terminal monocromatico; fosforo so com departamento design ativo), olho em canvas e paleta /menu.
+   Carregada depois de base.css: as regras daqui sobrepoem as de base. */
+/* olho retro (canvas) - paleta local ao #olho; o resto do app mantem o tema atual */
+#olho{
+  --olho-bg:#050505; --olho-fg:#d4d7d4; --olho-mid:#8b918b; --olho-dim:#464b46; --olho-borda:#232723;
+  --olho-acc:#e6e9e6; --olho-glow:transparent; --olho-modo:pontos;
+  position:relative;overflow:hidden;flex:none;margin:8px 16px 0;border:1px solid var(--olho-borda);border-radius:6px;
+  background:var(--olho-bg);color:var(--olho-fg);
+  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;
+  display:grid;grid-template-columns:1fr;grid-template-areas:"cab" "cv" "lin";
+}
+/* departamentos mapeados: acrescentar um seletor aqui basta; o JS le --olho-modo e --olho-fg */
+body[data-agent-dept="design"] #olho, body[data-phosphor="green"] #olho{
+  --olho-bg:#070c05; --olho-fg:#c8f57b; --olho-mid:#7fb347; --olho-dim:#3d5e22; --olho-borda:#294218;
+  --olho-acc:#e2ff9e; --olho-glow:#7fb34780; --olho-modo:ascii;
+}
+#olho[data-tela="conversa"]{grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;grid-template-areas:"cv cab" "cv lin"}
+.o-cab{grid-area:cab;display:flex;justify-content:space-between;gap:10px;padding:3px 10px;border-bottom:1px solid var(--olho-borda);
+  color:var(--olho-mid);text-transform:uppercase;letter-spacing:.08em;font-size:11px;white-space:nowrap}
+.o-cab span{overflow:hidden;text-overflow:ellipsis}
+#olhoCv{grid-area:cv;display:block;height:min(30dvh,250px);aspect-ratio:16/9;max-width:100%;margin:6px auto}
+#olho[data-tela="conversa"] #olhoCv{height:64px;margin:4px 10px}
+.o-lin{grid-area:lin;padding:4px 10px 6px;min-width:0}
+.o-lin div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--olho-mid)}
+.o-lin div::before{content:"> ";color:var(--olho-dim)}
+.o-lin div:last-child{color:var(--olho-fg)}
+.o-lin div:last-child::after{content:"_";animation:olho-cursor 1s steps(1) infinite}
+@keyframes olho-cursor{50%{opacity:0}}
+@media (max-height:560px){#olho[data-tela="repouso"] .o-lin{display:none}}
+/* variante fosforo: moldura zine/CRT, barra invertida, linhas de varredura, brilho */
+#olho[data-modo="ascii"]{border-radius:10px;border-color:var(--olho-mid);box-shadow:inset 0 0 0 3px var(--olho-bg),inset 0 0 0 4px var(--olho-borda)}
+#olho[data-modo="ascii"] .o-cab{background:var(--olho-fg);color:var(--olho-bg);border-bottom:0;font-weight:700;margin:4px 4px 0}
+#olho[data-modo="ascii"] #olhoCv{filter:drop-shadow(0 0 2px var(--olho-glow))}
+#olho[data-modo="ascii"]::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,rgba(0,0,0,.16) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.35) 100%)}
+@media (prefers-reduced-motion:reduce){.o-lin div:last-child::after{animation:none}}
+
+/* ===== camada retro: terminal monocromatico; fosforo so com departamento design ativo ===== */
+:root{
+  --bg:#050505; --surface:#080908; --text:#d4d7d4; --muted:#8b918b; --line:#232723; --accent:#e6e9e6;
+  --on-accent:#050505; --user:#d4d7d4; --on-user:#050505; --code:#0d0f0d; --ok:#9ccf8a; --bad:#e08a78;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;
+  color-scheme:dark;
+}
+body[data-agent-dept="design"], body[data-phosphor="green"]{
+  --bg:#070c05; --surface:#0b1308; --text:#c8f57b; --muted:#7fb347; --line:#294218; --accent:#e2ff9e;
+  --on-accent:#070c05; --user:#c8f57b; --on-user:#070c05; --code:#0e1a0a; --ok:#e2ff9e; --bad:#f0b27a;
+}
+body{font-family:var(--mono);font-size:14px;line-height:1.55;transition:background-color .3s,color .3s}
+body::selection,.app ::selection{background:var(--accent);color:var(--on-accent)}
+header h1,.depto h3,.painel h2,#auth h2,.avatar{font-family:var(--mono);font-weight:700;text-transform:uppercase;letter-spacing:.12em}
+header h1{font-size:16px}
+header p{letter-spacing:.04em}
+.avatar{border-radius:0;width:38px;height:38px;font-size:18px;background:none;color:var(--accent);border:1px solid var(--accent)}
+.dot{border-radius:0;width:9px;height:9px;border-width:1px}
+/* abas: barra de terminal, a ativa fica invertida */
+.tabs{gap:0;padding:0 16px}
+.tab{font-weight:400;text-transform:uppercase;letter-spacing:.1em;font-size:12px;padding:9px 12px;border:1px solid transparent;border-bottom:0;margin-bottom:-1px}
+.tab.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.tab.on small{color:var(--on-accent)}
+/* formas: cantos retos, linha de 1px, sem sombra */
+.b2,.chip,.btn,.msg,.msg code,.msg pre.code,.perm,.perm .btns button,.perm pre.cod,.doc,.doc .del,.badge,.campo,.drop,.linha,.conv,
+.menu,.menu button,.visor,.plano,.ativ,.ativ .ch,.tool,.agtag,.tagd,details.colar,textarea,#send,#toast,#auth input,#auth button{border-radius:0}
+.msg{border-radius:0 !important;font-size:13.5px}
+.msg.user,.msg.bot{border-bottom-left-radius:0 !important;border-bottom-right-radius:0 !important}
+.menu{box-shadow:none;border-color:var(--accent)}
+#toast{box-shadow:none;border:1px solid var(--on-accent);outline:1px solid var(--accent)}
+.b2,.chip{font-size:12.5px;letter-spacing:.04em;padding:5px 10px}
+.chip{font-size:12px}
+.b2:hover,.chip:hover,.menu button:hover{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.b2:active,.chip:active,.btn:active,#send:active{transform:none;filter:invert(1)}
+.btn,.perm .btns button,.conv .acoes .b2,.doc .del{letter-spacing:.04em;font-size:12.5px}
+.btn{font-weight:700}
+.filtros .b2.on,.perm .btns button.main,.conv .acoes .b2.pri,.ag .del.pri{font-weight:700}
+.perm .btns button:hover:not(:disabled){background:var(--accent);color:var(--on-accent)}
+.perm .btns button.neg:hover:not(:disabled){background:var(--bad);color:var(--bg);border-color:var(--bad)}
+/* cartoes: colchetes de canto em vez de caixa fechada */
+.msg.card,.perm,.plano,.visor,.conv,.doc,.linha{border:1px solid var(--line);background:var(--surface)}
+.perm{border-color:var(--accent);border-left-width:3px}
+.perm b,.msg.card b,.plano b,.agente-h,.resumo{letter-spacing:.14em}
+.perm b::before,.msg.card b::before,.plano b::before{content:"> ";color:var(--muted)}
+.msg.bot{border-left:2px solid var(--line)}
+.msg.user{border:1px solid var(--user)}
+.msg.sys{border-style:dashed}
+.drop{border-width:1px;border-style:dashed}
+.badge{border:1px solid var(--line);background:none}
+.campo,textarea,#auth input{background:var(--surface)}
+textarea{padding:9px 12px;font-family:var(--mono)}
+#send{width:40px;height:40px;border:1px solid var(--accent);background:none;color:var(--accent)}
+#send:hover{background:var(--accent);color:var(--on-accent)}
+form{border-top-color:var(--line)}
+/* faixa ao vivo: linha de status de terminal */
+.ativ{font-size:12px;letter-spacing:.04em;border-left:3px solid var(--accent)}
+.ativ .ch{letter-spacing:.04em;font-size:11.5px;padding:0 8px}
+.ativ .ch.dest{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.pulso{border-radius:0;width:8px;height:12px;animation:cursor-ret 1s steps(1) infinite}
+@keyframes cursor-ret{50%{opacity:0}}
+.typing i{border-radius:0;width:6px;height:10px;animation:cursor-ret 1s steps(1) infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+/* transicao repouso/conversa: revelacao por linhas, curta */
+@keyframes ret-in{from{opacity:0;clip-path:inset(0 0 100% 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
+.msg,#empty,.perm{animation:ret-in .28s steps(7) both}
+#empty h2{font:700 18px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.12em}
+.sugs .chip{font-size:12px;text-transform:none;letter-spacing:.02em}
+/* barras de rolagem finas */
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+@media (prefers-reduced-motion:reduce){.msg,#empty,.perm{animation:none}.pulso,.typing i{animation:none}}
+
+/* paleta /menu: mesma linguagem (cantos retos, sem sombra, item selecionado invertido) e herda o fosforo */
+#btnMenu{width:40px;height:40px;padding:0;justify-content:center;color:var(--muted);font-weight:700;font-size:16px}
+.paleta{position:absolute;inset:0;z-index:16;background:var(--bg);display:flex;flex-direction:column;gap:8px;padding:12px 16px;
+  padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.paleta[hidden]{display:none}
+.paleta:not([hidden]){animation:ret-in .2s steps(5) both}
+.p-cab{display:flex;gap:8px;align-items:stretch}
+.p-cab input{flex:1;min-width:0;border:1px solid var(--accent);background:var(--surface);color:var(--text);border-radius:0;
+  padding:10px 12px;font:inherit;outline:none}
+.p-cab input::placeholder{color:var(--muted)}
+#pLista{flex:1;min-height:0;overflow-y:auto;border:1px solid var(--line);background:var(--surface);overscroll-behavior:contain}
+.p-cat{position:sticky;top:0;z-index:1;padding:5px 12px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);background:var(--bg);border-bottom:1px solid var(--line)}
+.p-cat::before{content:"> "}
+.p-item{display:flex;flex-direction:column;gap:0;width:100%;min-height:48px;padding:7px 12px;border:0;border-bottom:1px solid var(--line);
+  border-radius:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.p-l1{display:flex;justify-content:space-between;gap:12px;width:100%}
+.p-cmd{flex:none;color:var(--muted);font-size:12px}
+.p-desc{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.p-item.on,.p-item:hover{background:var(--accent);color:var(--on-accent)}
+.p-item.on .p-cmd,.p-item.on .p-desc,.p-item:hover .p-cmd,.p-item:hover .p-desc{color:var(--on-accent)}
+.p-vazio{padding:16px 12px;color:var(--muted)}
+.p-rod{font-size:11.5px;letter-spacing:.04em;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.paleta:not([hidden]){animation:none}}
+/* avatar: olho em pontos; multiply sobre o --accent tinge a imagem (cinza no padrao, verde no fosforo) */
+.avatar{position:relative;background:var(--accent);overflow:visible;padding:0}
+.avatar img{display:block;width:100%;height:100%;object-fit:cover;mix-blend-mode:multiply;image-rendering:auto}

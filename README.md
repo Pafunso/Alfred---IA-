@@ -1,4 +1,4 @@
-# Alfred v1.9
+# Alfred v1.10
 
 Assistente pessoal local, rodando com Ollama. Sem custo, sem nuvem e sem dependências Python obrigatórias.
 A internet é opcional e fica sob o seu controle: o Alfred só abre os sites que você autorizar.
@@ -123,6 +123,14 @@ Para integrar um serviço no futuro, crie um arquivo `conexoes/<nome>.py` (copie
 - Texto escrito por terceiros deve voltar com `conexoes.conteudo_externo(origem, texto)`: o Alfred reconhece a marca e bloqueia as ferramentas fora do núcleo seguro naquela pergunta.
 - Primeira conexão real: `conexoes/github.py` (repositórios e issues). Fica ativa só com a variável `ALFRED_GITHUB_TOKEN`; fala apenas com api.github.com; listar/ler é livre, criar issue e comentar passam pelo cartão de aprovação; o token nunca é mostrado.
 - Testes: `python -m unittest test_conexoes test_github`.
+
+## Frontend em arquivos (static/)
+
+`static/index.html` guarda só a marcação; o resto foi separado, sem mudar o visual nem os textos:
+- `base.css`: estilos estruturais. `retro.css`: camada retrô monocromática, verde fósforo (departamento design ou `data-phosphor="green"`), olho (CSS) e paleta `/menu`. Carrega depois de `base.css`.
+- `olho.js`: olho em canvas (carrega primeiro). `app.js`: SSE, conversa, `/menu`, módulos, conexões, aprovações e notificações.
+- O `web.py` serve `/static/<arquivo>` só para `.css` e `.js` (`text/css` e `application/javascript`), sem token (o navegador não envia cabeçalho em `<link>`/`<script>`; só o Host é checado), recusando `..`, caminhos codificados, barra invertida, links para fora e qualquer outra extensão. A CSP agora é `script-src 'self'; style-src 'self'`, sem `unsafe-inline`: não escreva script ou estilo embutido no HTML.
+- `<meta name="theme-color">` acompanha o tema: `#050505` no monocromático e `#070c05` no fósforo. O `app.js` lê o `--bg` do `body` a cada mudança de `data-agent-dept` ou `data-phosphor`, então um novo departamento só precisa do seletor no CSS.
 
 ## Módulos / projetos salvos (pasta modulos/)
 
