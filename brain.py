@@ -481,10 +481,20 @@ def _trocar_so_direto(entrada: str):
     return resp
 
 
+def _importar_direto(entrada: str):
+    """'/importar <url-github>': roda no turno, para o cartão de aprovação aparecer na interface."""
+    yield ("status", "Preparando a importação...")
+    resp = yield from _rodar_ferramenta("importar_modulo", {"url": entrada.partition(" ")[2].strip()})
+    yield ("texto", resp)
+    return resp
+
+
 def turno(historico: list, entrada: str):
     """Um turno completo: registra a pergunta, responde (Alfred, especialista, equipe ou fluxo), salva a memória."""
     if entrada.split(None, 1)[:1] == ["/trocar-so"]:
         return (yield from _trocar_so_direto(entrada))
+    if entrada.split(None, 1)[:1] == ["/importar"]:
+        return (yield from _importar_direto(entrada))
     interpretado = agentes.interpretar(entrada)
     if interpretado and interpretado[0] == "erro":
         yield ("texto", interpretado[1])
@@ -512,7 +522,7 @@ def turno(historico: list, entrada: str):
 USOS = {
     "/buscar": "<nome>", "/texto": "<termo>", "/abrir": "<app>",
     "/nota": "<texto>", "/lembrete": "<minutos> <texto>", "/aprender": "<caminho do arquivo>",
-    "/permitir": "<site>", "/equipe": "<tarefa>", "/fluxo": "<nome> <tarefa>",
+    "/permitir": "<site>", "/equipe": "<tarefa>", "/fluxo": "<nome> <tarefa>", "/importar": "<https://github.com/dono/repo>",
 }
 
 AJUDA = """Atalhos (funcionam sem o modelo) — ou simplesmente peça em linguagem natural:
@@ -549,6 +559,7 @@ AJUDA = """Atalhos (funcionam sem o modelo) — ou simplesmente peça em linguag
   /conexoes [nome]        lista as conexões (pasta conexoes/) e seu estado
   /modulos                lista os módulos salvos (pasta modulos/) com [x] ativo / [ ] inativo
   /modulo <nome> [on|off] liga ou desliga um módulo (sem on/off, inverte)
+  /importar <url-github>  baixa um repositório público para modulos/ (com aprovação; entra desativado)
   /menu                   abre o menu de ações (ou digite / na interface web)
   /trocar-so [destino]    reinicia no outro sistema (dual boot), com aprovação
   /sair                   encerra (terminal)"""

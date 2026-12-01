@@ -379,13 +379,224 @@ class Atalhos(Base):
 
     def test_menu_lista_modulos_e_o_vazio(self):
         vazio = [i for i in menu.itens() if i["categoria"] == "Módulos"]
-        self.assertEqual([i["rotulo"] for i in vazio], ["Nenhum módulo salvo"])
+        self.assertEqual([i["rotulo"] for i in vazio], ["Nenhum módulo salvo", "Importar do GitHub"])
         self.mod("a", {"CLAUDE.md": "x"})
         modulos.alternar_modulo("a", True)
         self.mod("b", {"README.md": "x"})
-        itens = [i for i in menu.itens() if i["categoria"] == "Módulos"]
+        itens = [i for i in menu.itens() if i["categoria"] == "Módulos" and i["rotulo"] != "Importar do GitHub"]
         self.assertEqual([i["rotulo"] for i in itens], ["[x] a [CLAUDE]", "[ ] b [CLI]"])
         self.assertEqual([i["cmd"] for i in itens], ["/modulo a", "/modulo b"])
+
+
+import io
+import stat
+import zipfile
+
+
+def _zip(arqs: dict, raiz="repo-main/", extra=None) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, txt in arqs.items():
+            z.writestr(raiz + nome, txt)
+        for zi, dados in (extra or []):
+            z.writestr(zi, dados)
+    return buf.getvalue()
+
+
+class Importar(Base):
+    def baixa(self, dados: bytes):
+        """Troca o download de rede por gravar 'dados' no arquivo de destino."""
+        def falso(dono, repo, destino):
+            Path(destino).write_bytes(dados)
+        return mock.patch.object(modulos, "_baixar", side_effect=falso)
+
+    def rodar(self, url="https://github.com/dono/repo", dados=None, aprova=True):
+        with self.baixa(dados if dados is not None else _zip({"CLAUDE.md": "# Repo\nManual"})) as bx, \
+                mock.patch.object(aprovacao, "pedir", return_value=aprova) as pedir:
+            return modulos.importar(url), bx, pedir
+
+    def test_url_valida(self):
+        for u, esperado in (("https://github.com/dono/repo", ("dono", "repo")),
+                            ("https://github.com/dono/repo/", ("dono", "repo")),
+                            ("https://github.com/dono/repo.git", ("dono", "repo")),
+                            ("https://GitHub.com/Dono/Meu.Repo-1_x", ("Dono", "Meu.Repo-1_x"))):
+            self.assertEqual(modulos.validar_url_github(u), esperado, u)
+
+    def test_urls_invalidas(self):
+        for u in ("", "texto", "http://github.com/a/b", "https://gitlab.com/a/b", "https://evil.com/github.com/a/b",
+                  "https://github.com.evil.com/a/b", "https://127.0.0.1/a/b", "https://[::1]/a/b", "https://github.com:8443/a/b",
+                  "https://user:pw@github.com/a/b", "https://github.com/a", "https://github.com/a/b/tree/main",
+                  "https://github.com/a/b/blob/main/x", "https://github.com//b", "https://github.com/a/..", "https://github.com/../b",
+                  "https://github.com/a/.oculto", "https://github.com/a/b?x=1", "https://github.com/a/b#frag",
+                  "https://github.com/a/b c", "https://github.com/a/b%2Fc", "file:///etc/passwd", "ftp://github.com/a/b",
+                  "https://github.com/a/_x", "https://github.com/a/" + "x" * 101):
+            with self.assertRaises(modulos.ImportarErro, msg=u):
+                modulos.validar_url_github(u)
+
+    def test_url_invalida_nao_pede_aprovacao_nem_baixa(self):
+        r, bx, pedir = self.rodar("https://evil.com/a/b")
+        self.assertIn("Importação não feita", r)
+        pedir.assert_not_called()
+        bx.assert_not_called()
+
+    def test_recusa_na_aprovacao_nao_baixa_nada(self):
+        r, bx, pedir = self.rodar(aprova=False)
+        self.assertIn("não aprovou", r)
+        bx.assert_not_called()
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_cartao_mostra_dono_repo_e_destino(self):
+        _, _, pedir = self.rodar()
+        titulo, detalhe = pedir.call_args[0]
+        self.assertIn("dono/repo", titulo)
+        self.assertIn("dono/repo", detalhe)
+        self.assertIn(str(self.dir / "repo"), detalhe)
+
+    def test_sem_interface_a_aprovacao_nega(self):
+        with self.baixa(_zip({"a.md": "x"})) as bx:
+            self.assertIn("não aprovou", modulos.importar("https://github.com/dono/repo"))
+        bx.assert_not_called()
+
+    def test_importa_tira_a_pasta_raiz_e_entra_desativado(self):
+        dados = _zip({"CLAUDE.md": "# Repo\nManual", "src/main.py": "print(1)", "docs/a.md": "x"})
+        r, _, _ = self.rodar(dados=dados)
+        self.assertIn("importado", r)
+        self.assertTrue((self.dir / "repo" / "CLAUDE.md").is_file())
+        self.assertTrue((self.dir / "repo" / "src" / "main.py").is_file())
+        m = self.achar("repo")
+        self.assertEqual((m["tag"], m["ativo"]), ("CLAUDE", False))
+        self.assertIn("/modulo repo", r)
+
+    def test_zip_sem_pasta_raiz(self):
+        r, _, _ = self.rodar(dados=_zip({"README.md": "# x\ntexto", "b.md": "y"}, raiz=""))
+        self.assertIn("importado", r)
+        self.assertTrue((self.dir / "repo" / "README.md").is_file())
+
+    def test_nao_deixa_lixo_temporario(self):
+        self.rodar()
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["repo"])
+        self.rodar("https://github.com/dono/outro", dados=b"nao e zip")
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["repo"])
+
+    def test_nao_sobrescreve_modulo_existente(self):
+        self.mod("repo", {"README.md": "ORIGINAL"})
+        r, bx, pedir = self.rodar()
+        self.assertIn("Já existe", r)
+        bx.assert_not_called()
+        pedir.assert_not_called()
+        self.assertEqual((self.dir / "repo" / "README.md").read_text(encoding="utf-8"), "ORIGINAL")
+
+    def test_existente_sem_diferenciar_maiusculas(self):
+        self.mod("Repo", {"README.md": "x"})
+        self.assertIn("Já existe", self.rodar()[0])
+
+    def test_pasta_criada_durante_o_download_nao_e_sobrescrita(self):
+        def falso(dono, repo, destino):
+            Path(destino).write_bytes(_zip({"a.md": "novo"}))
+            self.mod("repo", {"README.md": "CORRIDA"})
+        with mock.patch.object(modulos, "_baixar", side_effect=falso), mock.patch.object(aprovacao, "pedir", return_value=True):
+            r = modulos.importar("https://github.com/dono/repo")
+        self.assertIn("nada foi sobrescrito", r)
+        self.assertEqual((self.dir / "repo" / "README.md").read_text(encoding="utf-8"), "CORRIDA")
+
+    def test_zip_slip_com_pontos_pontos(self):
+        dados = _zip({"ok.md": "x"}, extra=[("repo-main/../../fora.txt", "FORA")])
+        r, _, _ = self.rodar(dados=dados)
+        self.assertIn("suspeito", r)
+        self.assertFalse((Path(self.tmp.name) / "fora.txt").exists())
+        self.assertFalse((self.dir.parent / "fora.txt").exists())
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_zip_slip_caminho_absoluto_e_barra_invertida(self):
+        for ruim in ("/etc/cron.d/x", "..\\..\\x.txt", "C:\\x.txt", "C:/x.txt", "repo-main/a\\..\\..\\y"):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("repo-main/ok.md", "x")
+                z.writestr(ruim, "FORA")
+            r, _, _ = self.rodar(dados=buf.getvalue())
+            self.assertIn("suspeito", r, ruim)
+            self.assertEqual(list(self.dir.iterdir()), [], ruim)
+
+    def test_symlink_do_zip_nao_e_criado(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("repo-main/ok.md", "x")
+            zi = zipfile.ZipInfo("repo-main/atalho")
+            zi.create_system = 3
+            zi.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(zi, "/etc/passwd")
+        r, _, _ = self.rodar(dados=buf.getvalue())
+        self.assertIn("importado", r)
+        self.assertFalse((self.dir / "repo" / "atalho").exists())
+        self.assertFalse((self.dir / "repo" / "atalho").is_symlink())
+
+    def test_limite_de_tamanho_descompactado(self):
+        with mock.patch.object(config, "MODULOS_IMPORT_DESCOMPACTADO_MAX", 1000):
+            r, _, _ = self.rodar(dados=_zip({"grande.txt": "a" * 5000}))
+        self.assertIn("limite", r)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_limite_de_numero_de_arquivos(self):
+        with mock.patch.object(config, "MODULOS_IMPORT_ARQUIVOS_MAX", 3):
+            r, _, _ = self.rodar(dados=_zip({f"f{i}.md": "x" for i in range(10)}))
+        self.assertIn("Arquivos demais", r)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_zip_invalido_e_vazio(self):
+        self.assertIn("não é um zip", self.rodar(dados=b"lixo")[0])
+        self.assertIn("vazio", self.rodar(dados=_zip({}))[0])
+
+    def test_limite_do_download(self):
+        class Resp:
+            def __init__(self): self.n = 0
+            def read(self, k): self.n += 1; return b"x" * k if self.n < 100 else b""
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        op = mock.Mock(open=mock.Mock(return_value=Resp()))
+        with mock.patch.object(config, "MODULOS_IMPORT_ZIP_MAX", 1000), mock.patch("urllib.request.build_opener", return_value=op):
+            with self.assertRaises(modulos.ImportarErro):
+                modulos._baixar("a", "b", Path(self.tmp.name) / "z.zip")
+
+    def test_erros_de_rede_viram_mensagem(self):
+        import urllib.error
+        for exc, trecho in ((urllib.error.HTTPError("u", 404, "x", {}, None), "não encontrado"),
+                            (urllib.error.HTTPError("u", 500, "x", {}, None), "HTTP 500"),
+                            (urllib.error.URLError("sem rede"), "rede")):
+            op = mock.Mock(open=mock.Mock(side_effect=exc))
+            with mock.patch("urllib.request.build_opener", return_value=op):
+                with self.assertRaises(modulos.ImportarErro) as c:
+                    modulos._baixar("a", "b", Path(self.tmp.name) / "z.zip")
+            self.assertIn(trecho, str(c.exception))
+
+    def test_baixa_so_de_codeload_do_github_e_barra_redirecionamento_externo(self):
+        pedidos = []
+        op = mock.Mock(open=mock.Mock(side_effect=lambda req, timeout=None: pedidos.append(req.full_url) or (_ for _ in ()).throw(OSError("x"))))
+        with mock.patch("urllib.request.build_opener", return_value=op):
+            with self.assertRaises(modulos.ImportarErro):
+                modulos._baixar("dono", "repo", Path(self.tmp.name) / "z.zip")
+        self.assertEqual(pedidos, ["https://codeload.github.com/dono/repo/zip/HEAD"])
+        h = modulos._SoGithub()
+        with self.assertRaises(modulos.ImportarErro):
+            h.redirect_request(mock.Mock(), None, 302, "x", {}, "https://evil.com/x.zip")
+        with self.assertRaises(modulos.ImportarErro):
+            h.redirect_request(mock.Mock(), None, 302, "x", {}, "http://codeload.github.com/x.zip")
+
+    def test_ferramenta_registrada_mas_invisivel_para_o_modelo(self):
+        self.assertIn("importar_modulo", tools.FERRAMENTAS)
+        self.assertNotIn("importar_modulo", [s["function"]["name"] for s in tools.SCHEMAS])
+
+    def test_comando_importar_roda_no_turno_com_aprovacao(self):
+        with self.baixa(_zip({"CLAUDE.md": "x"})), mock.patch.object(aprovacao, "pedir", return_value=True) as pedir:
+            ev = list(brain.turno([], "/importar https://github.com/dono/repo"))
+        self.assertTrue(pedir.called)
+        textos = [e[1] for e in ev if e[0] == "texto"]
+        self.assertTrue(textos and "importado" in textos[-1], ev)
+        self.assertIn("/importar", brain.AJUDA)
+
+    def test_comando_sem_url_mostra_uso_e_menu_tem_o_atalho(self):
+        self.assertIn("Uso: /importar", brain.atalho("/importar"))
+        item = next(i for i in menu.itens() if i["rotulo"] == "Importar do GitHub")
+        self.assertEqual((item["categoria"], item["cmd"], item["arg"]), ("Módulos", "/importar ", True))
 
 
 if __name__ == "__main__":

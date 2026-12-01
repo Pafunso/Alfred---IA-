@@ -624,6 +624,12 @@ def _schema(nome, desc, props=None, obrig=None):
 _S = {"type": "string"}
 _PASTA = {"type": "string", "description": "Pasta (opcional; padrão: pasta pessoal)"}
 
+def importar_modulo(url: str = "") -> str:
+    """Só pelo comando /importar (sem schema: o modelo não consegue chamar). Passa pelo cartão de aprovação."""
+    import modulos
+    return modulos.importar(url)
+
+
 def executar_modulo(nome: str = "", args: str = "") -> str:
     import modulos
     if not nome:
@@ -635,7 +641,7 @@ FERRAMENTAS = {f.__name__: f for f in (
     buscar_arquivos, buscar_texto, varrer_pasta, achar_duplicados, info_sistema,
     listar_processos, abrir_app, salvar_nota, criar_lembrete, listar_lembretes, data_hora,
     buscar_biblioteca, listar_biblioteca, ler_documento, acessar_site,
-    escrever_arquivo, listar_workspace, ler_arquivo, listar_pasta, calcular, executar_python, trocar_so, executar_modulo)}
+    escrever_arquivo, listar_workspace, ler_arquivo, listar_pasta, calcular, executar_python, trocar_so, executar_modulo, importar_modulo)}
 
 SCHEMAS = [
     _schema("buscar_arquivos", "Busca arquivos pelo nome no computador.",

@@ -153,3 +153,7 @@ MODULOS_TEMPO = 60            # segundos máximos de um comando de módulo
 MODULOS_SAIDA_MAX = 3000      # caracteres de saída devolvidos
 MODULOS_GUIA_MAX = 6000       # caracteres lidos do manual de cada módulo ativo
 MODULOS_CONTEXTO_MAX = 16000  # teto somado dos manuais injetados no prompt
+MODULOS_IMPORT_ZIP_MAX = 40 * 1024 * 1024        # bytes baixados de um repositório (/importar)
+MODULOS_IMPORT_DESCOMPACTADO_MAX = 80 * 1024 * 1024  # bytes somados depois de descompactar (anti zip bomb)
+MODULOS_IMPORT_ARQUIVOS_MAX = 5000               # arquivos por repositório
+MODULOS_IMPORT_TEMPO = 60                        # segundos para baixar

@@ -468,6 +468,10 @@ form{border-top-color:var(--line)}
   <section class="view" id="viewMod" hidden>
     <p class="intro">Projetos e ferramentas salvos na pasta modulos/. Os marcados [x] têm o manual entregue ao modelo em uso
       (leve, pesado ou agente) como apoio para construir outros projetos. Módulos com comando só rodam depois da sua aprovação.</p>
+    <form class="linha" id="modImpForm" autocomplete="off">
+      <input class="campo" id="modUrl" type="url" inputmode="url" placeholder="Importar: https://github.com/dono/repo" spellcheck="false" aria-label="URL do repositório no GitHub">
+      <button class="btn" id="modImp" type="submit">Importar</button>
+    </form>
     <div class="status" id="modStatus" aria-live="polite"></div>
     <div class="docs" id="modLista"></div>
   </section>
@@ -1108,7 +1112,7 @@ async function enviar(texto){
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   $('#inp').value = ''; ajustar();
   await olho.fechar();  // palpebras fecham antes de revelar a conversa
-  /^\/(equipe|fluxo|trocar-so)(\s|$)/.test(texto) || !texto.startsWith('/') ? conversar(texto) : comando(texto);
+  /^\/(equipe|fluxo|trocar-so|importar)(\s|$)/.test(texto) || !texto.startsWith('/') ? conversar(texto) : comando(texto);
 }
 
 // ---- paleta /menu: abre com "/" no campo vazio, com "/menu" ou pelo botao ----
@@ -1439,6 +1443,10 @@ async function carregarModulos(){
     if (!lista.length) box.appendChild(mk('div', 'vazio-lib', 'Nenhum módulo salvo. Coloque uma pasta em modulos/ (veja modulos/_modelo).'));
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
 }
+$('#modImpForm').addEventListener('submit', e => {
+  e.preventDefault(); const u = $('#modUrl').value.trim(); if (!u) return;
+  $('#modUrl').value = ''; mostrarAba('chat'); enviar('/importar ' + u);
+});
 let agDados = null;
 function usarNoChat(texto){ mostrarAba('chat'); inp.value = texto; inp.focus(); ajustar(); }
 function renderAgentes(){

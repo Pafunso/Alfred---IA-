@@ -10,8 +10,14 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
+import tempfile
 import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
 
 import config
@@ -307,3 +313,153 @@ def comando_modulo(resto: str) -> str:
     if not m:
         return f"Não existe o módulo '{' '.join(partes)}'. Use /modulos para ver a lista."
     return f"Módulo {m['id']} [{m['tag']}] {'ativado [x]' if m['ativo'] else 'desativado [ ]'}."
+
+
+# ---------- importar repositório público do GitHub (/importar) ----------
+_RE_PARTE_GH = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+_HOSTS_DOWNLOAD = ("github.com", "codeload.github.com")
+
+
+class ImportarErro(Exception):
+    pass
+
+
+def validar_url_github(url: str):
+    """Aceita só https://github.com/<dono>/<repo> (opcional .git ou barra final). Devolve (dono, repo)."""
+    try:
+        u = urllib.parse.urlsplit((url or "").strip())
+        porta = u.port
+    except ValueError:
+        raise ImportarErro("URL inválida.")
+    if u.scheme != "https" or (u.hostname or "").lower() != "github.com" or porta or u.username or u.password \
+            or u.query or u.fragment:
+        raise ImportarErro("Use uma URL no formato https://github.com/<dono>/<repo> (só github.com, sem IP, porta ou parâmetros).")
+    partes = [p for p in u.path.split("/") if p]
+    if len(partes) != 2 or u.path.count("//"):
+        raise ImportarErro("O caminho deve ser exatamente /<dono>/<repo> (sem /tree, /blob ou subpastas).")
+    dono, repo = partes[0], partes[1]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    for p in (dono, repo):
+        if not _RE_PARTE_GH.match(p) or p in (".", "..") or p.startswith("."):
+            raise ImportarErro(f"Nome inválido na URL: '{p}'.")
+    if not _RE_ID.match(repo):
+        raise ImportarErro(f"O nome '{repo}' não serve como nome de pasta (use letras, números, _ . -).")
+    return dono, repo
+
+
+class _SoGithub(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlsplit(newurl)
+        if u.scheme != "https" or (u.hostname or "").lower() not in _HOSTS_DOWNLOAD:
+            raise ImportarErro("O GitHub redirecionou para um endereço não permitido; download cancelado.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _baixar(dono: str, repo: str, destino: Path) -> None:
+    """Baixa o zip da branch padrão para 'destino', com limite de tamanho. Só stdlib."""
+    url = f"https://codeload.github.com/{dono}/{repo}/zip/HEAD"
+    req = urllib.request.Request(url, headers={"User-Agent": "Alfred-modulos"})
+    abrir = urllib.request.build_opener(_SoGithub).open
+    try:
+        with abrir(req, timeout=config.MODULOS_IMPORT_TEMPO) as r, open(destino, "wb") as f:
+            total = 0
+            while True:
+                bloco = r.read(65536)
+                if not bloco:
+                    break
+                total += len(bloco)
+                if total > config.MODULOS_IMPORT_ZIP_MAX:
+                    raise ImportarErro(f"O download passou de {config.MODULOS_IMPORT_ZIP_MAX // 1048576} MB; cancelado.")
+                f.write(bloco)
+    except urllib.error.HTTPError as e:
+        raise ImportarErro("Repositório não encontrado ou privado (só repositórios públicos)." if e.code in (401, 403, 404)
+                           else f"O GitHub respondeu HTTP {e.code}.")
+    except (urllib.error.URLError, OSError, TimeoutError) as e:
+        raise ImportarErro(f"Falha de rede ao baixar: {getattr(e, 'reason', e)}")
+
+
+def _extrair_seguro(arq_zip: Path, destino: Path) -> int:
+    """Extrai com proteção contra Zip Slip e Zip Bomb. Devolve o número de arquivos gravados."""
+    try:
+        z = zipfile.ZipFile(arq_zip)
+    except zipfile.BadZipFile:
+        raise ImportarErro("O arquivo baixado não é um zip válido.")
+    with z:
+        infos = z.infolist()
+        if not infos:
+            raise ImportarErro("O repositório está vazio.")
+        if len(infos) > config.MODULOS_IMPORT_ARQUIVOS_MAX:
+            raise ImportarErro(f"Arquivos demais ({len(infos)}; limite {config.MODULOS_IMPORT_ARQUIVOS_MAX}).")
+        if sum(i.file_size for i in infos) > config.MODULOS_IMPORT_DESCOMPACTADO_MAX:
+            raise ImportarErro(f"Tamanho descompactado acima do limite de {config.MODULOS_IMPORT_DESCOMPACTADO_MAX // 1048576} MB.")
+        raiz = {i.filename.replace("\\", "/").split("/")[0] for i in infos}
+        tira = len(raiz) == 1 and any("/" in i.filename.replace("\\", "/") for i in infos)
+        destino.mkdir(parents=True, exist_ok=True)
+        gravado = escritos = 0
+        for i in infos:
+            nome = i.filename
+            if "\x00" in nome or "\\" in nome or nome.startswith("/") or re.match(r"^[A-Za-z]:", nome):
+                raise ImportarErro(f"Caminho suspeito no zip ('{nome[:80]}'); importação cancelada.")
+            partes = [p for p in nome.split("/") if p]
+            if tira:
+                partes = partes[1:]
+            if not partes:
+                continue
+            if ".." in partes:
+                raise ImportarErro(f"Caminho suspeito no zip ('{nome[:80]}'); importação cancelada.")
+            alvo = destino.joinpath(*partes)
+            if not _dentro(destino, alvo):
+                raise ImportarErro(f"Caminho fora da pasta do módulo ('{nome[:80]}'); importação cancelada.")
+            modo = (i.external_attr >> 16) & 0xFFFF
+            if i.is_dir() or nome.endswith("/"):
+                alvo.mkdir(parents=True, exist_ok=True)
+                continue
+            if stat.S_ISLNK(modo):  # links simbólicos nunca são criados
+                continue
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(i) as origem, open(alvo, "wb") as f:
+                while True:
+                    bloco = origem.read(65536)
+                    if not bloco:
+                        break
+                    gravado += len(bloco)
+                    if gravado > config.MODULOS_IMPORT_DESCOMPACTADO_MAX:  # cabeçalho pode mentir: conta o real
+                        raise ImportarErro("O conteúdo descompactado passou do limite; importação cancelada.")
+                    f.write(bloco)
+            escritos += 1
+        return escritos
+
+
+def importar(url: str) -> str:
+    """Baixa um repositório público do GitHub para modulos/<repo>/, depois da aprovação. Nunca sobrescreve."""
+    import aprovacao
+    try:
+        dono, repo = validar_url_github(url)
+        base = Path(config.MODULOS_DIR)
+        pasta = base / repo
+        existentes = {p.name.lower() for p in base.iterdir()} if base.is_dir() else set()
+        if repo.lower() in existentes:
+            raise ImportarErro(f"Já existe uma pasta 'modulos/{repo}'. Renomeie ou apague a antiga antes de importar de novo.")
+        detalhe = (f"Repositório: {dono}/{repo}\nOrigem: https://github.com/{dono}/{repo} (branch padrão, só leitura)\n"
+                   f"Pasta de destino: {pasta}\n\nO conteúdo é baixado como zip e descompactado nessa pasta. Nada é executado, "
+                   "e o módulo entra desativado [ ]. É código de terceiros: leia o manual antes de ativar.")
+        if not aprovacao.pedir(f"Importar {dono}/{repo} do GitHub", detalhe):
+            return "O Caetano não aprovou a importação (ou o tempo acabou). Nada foi baixado."
+        base.mkdir(parents=True, exist_ok=True)
+        with _lock, tempfile.TemporaryDirectory(prefix=".imp-", dir=str(base)) as tmp:
+            tmp = Path(tmp)
+            _baixar(dono, repo, tmp / "repo.zip")
+            n = _extrair_seguro(tmp / "repo.zip", tmp / "conteudo")
+            if pasta.exists() or repo.lower() in {p.name.lower() for p in base.iterdir()}:
+                raise ImportarErro(f"A pasta 'modulos/{repo}' apareceu durante o download; nada foi sobrescrito.")
+            os.rename(tmp / "conteudo", pasta)
+    except ImportarErro as e:
+        return f"Importação não feita: {e}"
+    except OSError as e:
+        return f"Importação não feita: {e}"
+    m = next((x for x in listar_modulos() if x["id"] == repo), None)
+    tag = f" [{m['tag']}]" if m else ""
+    aviso = "" if m and not m["avisos"] else " Atenção: " + "; ".join(m["avisos"] if m else ["módulo não reconhecido"]) + "."
+    return (f"Módulo {repo}{tag} importado de {dono}/{repo} ({n} arquivos), desativado [ ].{aviso} "
+            f"Leia o manual e ative com /modulo {repo}.")

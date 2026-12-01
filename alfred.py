@@ -68,7 +68,7 @@ def main():
             conversas.limpar_atual()
             print("Memória limpa.")
             continue
-        if entrada.startswith("/") and entrada.split()[0] not in ("/equipe", "/fluxo", "/trocar-so"):
+        if entrada.startswith("/") and entrada.split()[0] not in ("/equipe", "/fluxo", "/trocar-so", "/importar"):
             resultado = brain.atalho(entrada)
             historico = brain.carregar_memoria()  # /nova e /abrir-conversa trocam a conversa em uso
             print(resultado if resultado is not None else "Comando desconhecido. /ajuda")

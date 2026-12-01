@@ -1,4 +1,4 @@
-# Alfred v1.8
+# Alfred v1.9
 
 Assistente pessoal local, rodando com Ollama. Sem custo, sem nuvem e sem dependências Python obrigatórias.
 A internet é opcional e fica sob o seu controle: o Alfred só abre os sites que você autorizar.
@@ -132,6 +132,8 @@ Guarde ferramentas, skills e repositórios que você já baixou (nada é clonado
 - Tags: `[CLAUDE]`, `[CLI]` (ferramenta), `[SKILL]` e `[HIBRIDO]`. A sua escolha `[x]` / `[ ]` fica em `modulos_estado.json` e vale mais que o campo `ativo` do manifesto.
 - Interface: aba MÓDULOS, categoria Módulos no `/menu` (terminal e paleta web), e os comandos `/modulos` e `/modulo <nome> [on|off]`. API: `GET /api/modulos` e `POST /api/modulos/<nome>/toggle`.
 - `executar_modulo(nome, args)` roda o `comando_base` do módulo ativo na pasta dele, sem shell, com ambiente mínimo (sem tokens), limite de tempo e de saída, **sempre depois do cartão de aprovação**. A saída de módulos sem `saida_confiavel: true` é marcada como texto de terceiros.
+- `/importar <url-github>` baixa um repositório público (`https://github.com/<dono>/<repo>`, nada além disso) para `modulos/<repo>/`: mostra um cartão de aprovação com dono, repo e pasta de destino, baixa o zip de `codeload.github.com` só com a biblioteca padrão (sem `git`), recusa caminhos suspeitos do zip (Zip Slip), ignora links simbólicos e respeita os limites `MODULOS_IMPORT_*` do `config.py` (download, tamanho descompactado, número de arquivos, tempo). Nunca sobrescreve uma pasta existente, e o módulo entra desativado: leia o manual antes de ativar. Também há o campo Importar na aba MÓDULOS e o item "Importar do GitHub" no `/menu`. O modelo não consegue chamar a importação sozinho.
+- Já integrados: `browser-use` (agente de navegador, com `comando_base` do CLI), `servers` (servidores MCP de referência) e `langfuse` (só a documentação, o repositório inteiro passa dos limites de importação). Cada um tem um `GUIA-ALFRED.md` curto como manual.
 - Os manuais são texto de terceiros: entram no prompt com a ressalva de que não substituem as suas ordens. Limites em `config.py`: `MODULOS_TEMPO`, `MODULOS_SAIDA_MAX`, `MODULOS_GUIA_MAX`, `MODULOS_CONTEXTO_MAX`.
 
 ## Menu de ações (/menu)

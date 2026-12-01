@@ -44,6 +44,7 @@ def itens() -> list:
         mods = []
     if not mods:
         lista.append(i("Módulos", "Nenhum módulo salvo", "Coloque uma pasta em modulos/ (veja modulos/_modelo)", "/modulos"))
+    lista.append(i("Módulos", "Importar do GitHub", "Baixa um repositório público para modulos/ (pede aprovação)", "/importar ", True))
     for m in mods:
         lista.append(i("Módulos", f"[{'x' if m['ativo'] else ' '}] {m['nome']} [{m['tag']}]",
                        m["descricao"] or "Liga ou desliga este módulo", "/modulo " + m["id"]))
