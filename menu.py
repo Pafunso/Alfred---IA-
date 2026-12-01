@@ -38,6 +38,13 @@ def itens() -> list:
     except Exception:
         pass
     try:
+        import provedores
+        for x in provedores.listar_provedores():
+            chave = "local" if x["local"] else ("chave ok" if x["tem_chave"] else "sem chave: defina " + x["variavel"])
+            lista.append(i("Provedor", f"[{'x' if x['ativo'] else ' '}] {x['rotulo']}", chave, "/provedor " + x["nome"]))
+    except Exception:
+        pass
+    try:
         import modulos
         mods = modulos.listar_modulos()
     except Exception:

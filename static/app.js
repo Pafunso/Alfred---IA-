@@ -302,7 +302,7 @@ async function acompanhar(turno){
         netChip.textContent = 'internet: ' + d.host + ' - ' + d.texto + '...';
       }
     } else if (tipo === 'modelo') {
-      chip('modelo: ' + d.nome + (d.pesado ? ' (pesado)' : ' (leve)')); atv.modelo = d.nome + (d.pesado ? ' (pesado)' : ' (leve)');
+      const mod = (d.provedor ? d.provedor + ' · ' : '') + d.nome + (d.pesado ? ' (pesado)' : ' (leve)'); chip('modelo: ' + mod); atv.modelo = mod;
     } else if (tipo === 'fontes') {
       fontes = d;
     } else if (tipo === 'permissao') {
@@ -399,6 +399,7 @@ async function comando(cmd){
     }
     if (/^\/(nova|abrir-conversa|modo)(\s|$)/.test(cmd)) { await sincronizar(); addSys(j.saida.split('\n')[0]); return; }
     addCard(cmd, j.saida);
+    if (/^\/provedor(\s|$)/.test(cmd)) atualizarStatus();
   } catch (e) { addSys('Erro: ' + e.message); }
 }
 
@@ -939,13 +940,25 @@ $('#fechaConv').addEventListener('click', () => { $('#painelConv').hidden = true
 $('#fTodas').addEventListener('click', () => { filtroConv = 'todas'; $('#fTodas').classList.add('on'); $('#fDepois').classList.remove('on'); listarConversas(); });
 $('#fDepois').addEventListener('click', () => { filtroConv = 'depois'; $('#fDepois').classList.add('on'); $('#fTodas').classList.remove('on'); listarConversas(); });
 
+// ---- provedor ativo no cabeçalho: Ollama local como antes; nuvem ganha o rótulo [nuvem] ----
+function mostrarStatus(s){
+  const sub = $('#sub'), p = s.provedor, nuvem = !!(p && p.nome !== 'ollama');
+  sub.textContent = nuvem ? p.rotulo + ' · ' + p.modelo + (s.ferramentas ? ' · com ferramentas' : '')
+    : s.modelo + (s.pesado ? ' + ' + s.pesado : '') + (s.ferramentas ? ' · com ferramentas' : '');
+  sub.classList.toggle('nuvem', nuvem);
+  sub.title = nuvem ? 'Suas mensagens vão para a nuvem. /provedor ollama volta ao modo local.' : '';
+}
+async function atualizarStatus(){
+  try { mostrarStatus(await (await api('/api/status')).json()); } catch (e) {}
+}
+
 // ---- início ----
 async function iniciar(){
   if (!token) return pedirSenha();
   try {
     const s = await (await api('/api/status')).json();
     nome = s.nome || '';
-    $('#sub').textContent = s.modelo + (s.pesado ? ' + ' + s.pesado : '') + (s.ferramentas ? ' · com ferramentas' : '');
+    mostrarStatus(s);
     $('#dot').className = 'dot on';
     carregarBiblioteca();
     await carregarModos();

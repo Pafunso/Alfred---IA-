@@ -157,3 +157,21 @@ MODULOS_IMPORT_ZIP_MAX = 40 * 1024 * 1024        # bytes baixados de um reposit�
 MODULOS_IMPORT_DESCOMPACTADO_MAX = 80 * 1024 * 1024  # bytes somados depois de descompactar (anti zip bomb)
 MODULOS_IMPORT_ARQUIVOS_MAX = 5000               # arquivos por repositório
 MODULOS_IMPORT_TEMPO = 60                        # segundos para baixar
+
+# --- Provedores de IA (provedores.py): Ollama local por padrão; nuvem só com chave em variável de ambiente ---
+PROVEDOR_FILE = BASE_DIR / "provedor.json"  # guarda só o provedor e o modelo escolhidos, nunca chaves
+PROVEDOR_PADRAO = "ollama"
+# Endereços da nuvem (só https; http só para localhost, em testes). {modelo} é trocado pelo nome do modelo.
+PROVEDORES_URLS = {
+    "claude": "https://api.anthropic.com/v1/messages",
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:streamGenerateContent?alt=sse",
+}
+# Modelos padrão por papel: "leve" (conversa, triagem) e "pesado" (agentes de engenharia etc.). Ajuste ao que a sua conta tem.
+MODELOS_NUVEM = {
+    "claude": {"leve": "claude-haiku-5-5", "pesado": "claude-sonnet-5-5"},
+    "openai": {"leve": "gpt-4.1-mini", "pesado": "gpt-4.1"},
+    "gemini": {"leve": "gemini-2.5-flash", "pesado": "gemini-2.5-pro"},
+}
+MAX_TOKENS_NUVEM = 4096   # teto de saída por resposta (a Anthropic exige o campo)
+TEMPO_NUVEM = 300         # segundos de espera por resposta da nuvem

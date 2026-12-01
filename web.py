@@ -25,6 +25,7 @@ import conversas
 import internet
 import menu
 import modulos
+import provedores
 import turnos
 import tools
 from biblioteca import BibliotecaErro, lib
@@ -193,7 +194,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if rota == "/api/status":
             return self._json(200, {"modelo": config.MODELO_LEVE, "pesado": config.MODELO_PESADO,
-                                    "nome": config.NOME_USUARIO, "ferramentas": brain.usar_ferramentas})
+                                    "nome": config.NOME_USUARIO, "ferramentas": brain.usar_ferramentas,
+                                    "provedor": provedores.descricao_ativa()})
         if rota == "/api/biblioteca":
             return self._json(200, {"documentos": lib.listar(), "resumo": lib.resumo(),
                                     "pdf": biblioteca.suporta_pdf(), "max_mb": config.MAX_UPLOAD_MB})
@@ -203,6 +205,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, agentes.publico())
         if rota == "/api/menu":
             return self._json(200, {"itens": menu.itens()})
+        if rota == "/api/provedores":
+            return self._json(200, provedores.estado())
         if rota == "/api/modulos":
             return self._json(200, {"modulos": modulos.listar_modulos()})
         if rota == "/api/workspace":
@@ -271,6 +275,17 @@ class Handler(BaseHTTPRequestHandler):
         if rota == "/api/aprovacao/decidir":
             ok = aprovacao.decidir(str(dados.get("id") or ""), bool(dados.get("aprovado")))
             return self._json(200 if ok else 404, {"ok": ok})
+        if rota == "/api/provedores":
+            if not _ocupado.acquire(timeout=2):  # trocar no meio de uma resposta misturaria os dois modelos
+                return self._json(429, {"erro": "O Alfred está respondendo; tente de novo."})
+            try:
+                modelo = dados.get("modelo")
+                r = provedores.definir_provedor(str(dados.get("provedor") or ""), modelo if isinstance(modelo, str) else None)
+            except ValueError as e:
+                return self._json(400, {"erro": str(e)})
+            finally:
+                _ocupado.release()
+            return self._json(200, {**provedores.estado(), "aviso": r["aviso"]})
         if rota.startswith("/api/modulos/") and rota.endswith("/toggle"):
             nome = urllib.parse.unquote(rota[len("/api/modulos/"):-len("/toggle")])
             m = modulos.alternar_modulo(nome, dados["ativo"] if isinstance(dados.get("ativo"), bool) else None)

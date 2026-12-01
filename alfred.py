@@ -96,7 +96,7 @@ def main():
                     for i, p in enumerate(dado["passos"], 1):
                         print(f"  {i}. {p['nome']} - {p['tarefa'][:90]}")
                 elif tipo == "modelo":
-                    print(f"\n  (modelo: {dado['nome']}{' - pesado' if dado['pesado'] else ''})", end="", flush=True)
+                    print(f"\n  (modelo: {dado['nome']}{' - pesado' if dado['pesado'] else ''}{' - ' + dado['provedor'] if dado.get('provedor') else ''})", end="", flush=True)
                 elif tipo == "status":
                     print(f"\n  ({dado})", end="", flush=True)
                 elif tipo == "aviso":

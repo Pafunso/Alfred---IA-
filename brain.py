@@ -14,6 +14,7 @@ import aprovacao
 import config
 import conversas
 import internet
+import provedores
 import tools
 from biblioteca import lib
 
@@ -95,6 +96,7 @@ def modo_atual() -> dict:
 #         | ("agente", {id, nome, departamento}) | ("plano", {titulo, passos}) | ("status", texto)
 _indisponiveis = {}        # modelo -> instante em que falhou (não instalado ou sem memória)
 _sem_ferramentas = set()   # modelos que recusaram ferramentas
+_reserva_avisada = {}      # provedores de nuvem sem chave já avisados (avisa uma vez)
 _modelo_exibido = None     # último modelo mostrado nesta pergunta (para avisar só quando muda)
 
 
@@ -123,74 +125,124 @@ def _papel_agente(a: dict) -> str:
 
 
 def _tem_ferramentas() -> bool:
-    return config.MODELO_LEVE not in _sem_ferramentas
+    return provedores.ativo()["nome"] != "ollama" or config.MODELO_LEVE not in _sem_ferramentas
+
+
+def _consumir(g, ao_abrir):
+    """Repassa os eventos de provedores.conversar(); no evento 'aberto' (conexão feita) chama ao_abrir() e repassa o que ele
+    emitir. Fecha o stream se quem consome parar (cancelamento). Retorna (texto, chamadas)."""
+    try:
+        while True:
+            ev = next(g)
+            if ev[0] == "aberto":
+                yield from ao_abrir()
+                continue
+            yield ev
+    except StopIteration as fim:
+        return fim.value
+    finally:
+        g.close()
 
 
 def _chamar(mensagens: list, schemas=None, formato=None, papel: str = "leve"):
-    """Uma chamada ao Ollama em streaming, com reserva: se o modelo do papel não estiver instalado ou faltar memória,
-    cai para o próximo da cadeia. Retorna (texto, chamadas_de_ferramenta).
+    """Uma chamada ao provedor ativo (Ollama, Claude, GPT ou Gemini) em streaming. No Ollama há reserva: se o modelo do
+    papel não estiver instalado ou faltar memória, cai para o próximo da cadeia. Retorna (texto, chamadas_de_ferramenta).
     schemas: ferramentas visíveis (None = todas; lista vazia = nenhuma)."""
     global usar_ferramentas, _modelo_exibido
     lista = tools.SCHEMAS if schemas is None else schemas
+    cancelar = threading.Event()  # acionado quando a pergunta é cancelada ou o consumidor fecha o gerador
+    try:
+        atual = provedores.ativo()
+        if atual["reserva"] and not _reserva_avisada.get(atual["selecionado"]):
+            _reserva_avisada[atual["selecionado"]] = True
+            yield ("aviso", f"A chave de {provedores.ROTULOS[atual['selecionado']]} não está definida; usando o Ollama local.")
+        if atual["nome"] != "ollama":
+            return (yield from _chamar_nuvem(atual["nome"], mensagens, lista, formato, papel, cancelar))
+        return (yield from _chamar_ollama(mensagens, lista, formato, papel, cancelar))
+    finally:
+        cancelar.set()
+
+
+def _chamar_nuvem(nome: str, mensagens, lista, formato, papel, cancelar):
+    global _modelo_exibido
+    pesado = papel == "pesado" or (bool(config.MODELO_PESADO) and papel == config.MODELO_PESADO)
+    modelo = provedores.modelo_para("pesado" if pesado else "leve", nome)
+    exibido = f"{nome}:{modelo}"
+
+    def abrir():
+        global _modelo_exibido
+        if exibido != _modelo_exibido:
+            _modelo_exibido = exibido
+            yield ("modelo", {"nome": modelo, "pesado": pesado, "provedor": nome})
+
+    g = provedores.conversar(nome, modelo, mensagens, None, lista or None, formato, cancelar)
+    texto = ""
+    try:
+        res = yield from _filtrar(_consumir(g, abrir))
+    except provedores.ProvedorErro as e:
+        raise RuntimeError(provedores.sem_chaves(str(e))) from None
+    return res
+
+
+def _filtrar(g):
+    """Tira emojis e chaves do texto que o provedor devolve e acumula o texto limpo. Retorna (texto, chamadas)."""
+    texto = ""
+    try:
+        while True:
+            ev = next(g)
+            if ev[0] == "texto":
+                c = provedores.sem_chaves(sem_emoji(ev[1]))
+                if c:
+                    texto += c
+                    yield ("texto", c)
+            else:
+                yield ev
+    except StopIteration as fim:
+        return texto, fim.value[1]
+
+
+def _chamar_ollama(mensagens, lista, formato, papel, cancelar):
+    global usar_ferramentas, _modelo_exibido
     cadeia = _cadeia(papel)
     for i, modelo in enumerate(cadeia):
         pesado = modelo == config.MODELO_PESADO
-        r, motivo = None, "não está instalado"
+        opcoes = {"num_ctx": config.NUM_CTX_PESADO if pesado else config.NUM_CTX,
+                  "keep_alive": config.KEEP_ALIVE_PESADO if pesado else config.KEEP_ALIVE_LEVE,
+                  "timeout": 600 if pesado else 300}
+        resultado, motivo = None, "não está instalado"
         for _ in range(2):
-            payload = {"model": modelo, "messages": mensagens, "stream": True,
-                       "options": {"num_ctx": config.NUM_CTX_PESADO if pesado else config.NUM_CTX},
-                       "keep_alive": config.KEEP_ALIVE_PESADO if pesado else config.KEEP_ALIVE_LEVE}
-            if formato:
-                payload["format"] = formato
-            if lista and modelo not in _sem_ferramentas:
-                payload["tools"] = lista
-            req = urllib.request.Request(config.OLLAMA_URL, data=json.dumps(payload).encode("utf-8"),
-                                         headers={"Content-Type": "application/json"})
+            ferr = lista if (lista and modelo not in _sem_ferramentas) else None
+
+            def abrir(modelo=modelo, pesado=pesado):
+                global _modelo_exibido
+                if modelo != _modelo_exibido:
+                    _modelo_exibido = modelo
+                    yield ("modelo", {"nome": modelo, "pesado": pesado})
+
+            g = provedores.conversar("ollama", modelo, mensagens, None, ferr, formato, cancelar, opcoes)
             try:
-                r = urllib.request.urlopen(req, timeout=600 if pesado else 300)
+                resultado = yield from _filtrar(_consumir(g, abrir))
                 break
-            except urllib.error.HTTPError as e:
-                corpo = b""
-                try:
-                    corpo = e.read()[:300].lower()
-                except OSError:
-                    pass
-                if e.code == 400 and "tools" in payload:
+            except provedores.ProvedorErro as e:
+                if e.status == 400 and ferr:
                     _sem_ferramentas.add(modelo)
                     usar_ferramentas = _tem_ferramentas()
                     yield ("aviso", f"{modelo} não suporta ferramentas; seguindo só com conversa.")
                     continue
-                if e.code == 404:
+                if e.kind == "sem_modelo":
                     break
-                if e.code == 500 and b"memory" in corpo:
+                if e.kind == "memoria":
                     motivo = "não coube na memória"
                     break
                 raise
-        if r is None:
+        if resultado is None:
             _indisponiveis[modelo] = time.monotonic()
             if i + 1 >= len(cadeia):
                 raise RuntimeError(f"O modelo {modelo} {motivo} (ollama pull {modelo}).")
             yield ("aviso", f"O modelo {modelo} {motivo}; usando {cadeia[i + 1]} no lugar."
                             + (f" Para instalar: ollama pull {modelo}" if "instalado" in motivo else ""))
             continue
-        if modelo != _modelo_exibido:
-            _modelo_exibido = modelo
-            yield ("modelo", {"nome": modelo, "pesado": pesado})
-        texto, chamadas = "", []
-        with r:
-            for linha in r:
-                if not linha.strip():
-                    continue
-                pedaco = json.loads(linha)
-                msg = pedaco.get("message", {})
-                c = sem_emoji(msg.get("content", ""))
-                if c:
-                    texto += c
-                    yield ("texto", c)
-                chamadas += msg.get("tool_calls") or []
-                if pedaco.get("done"):
-                    break
-        return texto, chamadas
+        return resultado
     raise RuntimeError("Nenhum modelo disponível.")
 
 
@@ -295,7 +347,8 @@ def _laco(mensagens: list, permitidas, max_passos: int, estado: dict, papel: str
                 yield ("atividade", {"tipo": "ferramenta_fim", "nome": nome, "seg": round(time.monotonic() - t0, 1)})
                 if "[CONTEUDO EXTERNO NAO CONFIAVEL" in resultado:
                     estado["externo"] = True
-            mensagens.append({"role": "tool", "tool_name": nome, "content": resultado})
+            mensagens.append({"role": "tool", "tool_name": nome, "tool_call_id": c.get("id"),
+                              "content": provedores.sem_chaves(resultado)})
     # acabaram as rodadas: pede o fechamento sem ferramentas, para nunca terminar em silêncio
     mensagens.append({"role": "user", "content": "Responda agora com o que já foi obtido, sem chamar mais ferramentas."})
     texto, _ = yield from _chamar(mensagens, [], None, papel)
@@ -560,6 +613,7 @@ AJUDA = """Atalhos (funcionam sem o modelo) — ou simplesmente peça em linguag
   /modulos                lista os módulos salvos (pasta modulos/) com [x] ativo / [ ] inativo
   /modulo <nome> [on|off] liga ou desliga um módulo (sem on/off, inverte)
   /importar <url-github>  baixa um repositório público para modulos/ (com aprovação; entra desativado)
+  /provedor [nome] [modelo]  mostra ou troca a IA: ollama (local), claude, openai ou gemini (chaves em variáveis de ambiente)
   /menu                   abre o menu de ações (ou digite / na interface web)
   /trocar-so [destino]    reinicia no outro sistema (dual boot), com aprovação
   /sair                   encerra (terminal)"""
@@ -576,6 +630,8 @@ def atalho(entrada: str):
     if cmd == "/conexoes":
         import conexoes
         return conexoes.descrever(resto)
+    if cmd == "/provedor":
+        return provedores.comando(resto)
     if cmd == "/modulos":
         import modulos
         return modulos.descrever()

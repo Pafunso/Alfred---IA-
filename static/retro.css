@@ -133,3 +133,5 @@ form{border-top-color:var(--line)}
 /* avatar: olho em pontos; multiply sobre o --accent tinge a imagem (cinza no padrao, verde no fosforo) */
 .avatar{position:relative;background:var(--accent);overflow:visible;padding:0}
 .avatar img{display:block;width:100%;height:100%;object-fit:cover;mix-blend-mode:multiply;image-rendering:auto}
+/* provedor de nuvem ativo: aviso discreto no cabeçalho (o Ollama local não muda nada) */
+#sub.nuvem::before{content:"[nuvem] ";color:var(--accent)}

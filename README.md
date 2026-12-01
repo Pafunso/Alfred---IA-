@@ -1,4 +1,4 @@
-# Alfred v1.10
+# Alfred v2.0
 
 Assistente pessoal local, rodando com Ollama. Sem custo, sem nuvem e sem dependências Python obrigatórias.
 A internet é opcional e fica sob o seu controle: o Alfred só abre os sites que você autorizar.
@@ -123,6 +123,16 @@ Para integrar um serviço no futuro, crie um arquivo `conexoes/<nome>.py` (copie
 - Texto escrito por terceiros deve voltar com `conexoes.conteudo_externo(origem, texto)`: o Alfred reconhece a marca e bloqueia as ferramentas fora do núcleo seguro naquela pergunta.
 - Primeira conexão real: `conexoes/github.py` (repositórios e issues). Fica ativa só com a variável `ALFRED_GITHUB_TOKEN`; fala apenas com api.github.com; listar/ler é livre, criar issue e comentar passam pelo cartão de aprovação; o token nunca é mostrado.
 - Testes: `python -m unittest test_conexoes test_github`.
+
+## Provedores de IA (provedores.py)
+
+O Ollama local continua sendo o padrão. Para usar Claude, GPT ou Gemini, defina a chave numa variável de ambiente e reinicie o Alfred: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ou `GEMINI_API_KEY`. Depois: `/provedor` (lista), `/provedor claude [modelo]`, `/provedor openai`, `/provedor gemini`, `/provedor ollama`, ou o grupo Provedor no `/menu`. API: `GET` e `POST /api/provedores` (`{"provedor": "claude", "modelo": "..."}`).
+
+- Agentes, ferramentas, aprovações, conteúdo externo e os módulos `[x]` valem para qualquer provedor: o `brain.py` monta o mesmo prompt e `provedores.py` traduz mensagens, `tool_calls` e resultados para cada API (stdlib, sem SDKs).
+- Modelos padrão por papel (leve e pesado) em `config.py` (`MODELOS_NUVEM`); confira se a sua conta tem acesso a eles. `/provedor claude <modelo>` fixa um modelo para os dois papéis.
+- A escolha fica em `provedor.json` (só nome e modelo). As chaves nunca são gravadas, nem aparecem na API, em URLs, em erros, em conversas ou em resultados de ferramentas (qualquer ocorrência vira `[chave removida]`); vão só em cabeçalhos HTTPS, sem seguir redirecionamentos.
+- Se a chave do provedor escolhido sumir, o Alfred avisa e usa o Ollama local, e volta sozinho quando a chave voltar.
+- Privacidade: com um provedor de nuvem ativo, mensagens, trechos da biblioteca, módulos `[x]` e saídas de ferramentas são enviados à empresa. O cabeçalho mostra `[nuvem]` e o `/provedor` repete o aviso. Só você troca de provedor: o modelo não tem ferramenta para isso.
 
 ## Frontend em arquivos (static/)
 
