@@ -1,0 +1,23 @@
+# segredos e dados locais (nunca versionar)
+token.txt
+memoria.json
+notas.md
+lembretes.json
+internet.json
+internet_log.jsonl
+agentes_estado.json
+modulos_estado.json
+conversas/
+biblioteca/
+workspace/
+conhecimento/*
+!conhecimento/.gitkeep
+# modulos baixados do GitHub ficam fora; o molde e o .gitkeep entram
+modulos/*
+!modulos/_modelo/
+!modulos/.gitkeep
+# python
+__pycache__/
+*.pyc
+.venv/
+*.zip

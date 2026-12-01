@@ -1,0 +1,3 @@
+# Opcionais (o Alfred funciona sem eles, mas perde recursos):
+psutil   # CPU, bateria e processos
+pypdf    # ler PDFs na biblioteca

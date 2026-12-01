@@ -1,0 +1,9 @@
+{
+  "nome": "Exemplo de módulo",
+  "descricao": "Molde: copie esta pasta para modulos/<nome>/ e edite (pastas com _ são ignoradas)",
+  "tipo": "ferramenta",
+  "comando_base": "python3 ferramenta.py",
+  "guia_arquivo": "CLAUDE.md",
+  "ativo": false,
+  "saida_confiavel": false
+}
